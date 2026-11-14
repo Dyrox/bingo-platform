@@ -41,7 +41,7 @@ export function registerPreviews(app: Hono<any>, db: DB, root: string) {
     const board = await leaderboard(db, "all");
     return bannerImage(painter, "Bingo match history", [
       { text: `${board.length} players - replays, records & tier guide` },
-      ...board.slice(0, 3).map((p, i) => ({ text: `${i + 1}. ${p.name}  ${p.wins}W ${p.losses}L ${p.draws}D`, color: i === 0 ? "#ffd84a" : "#e8ece4" })),
+      ...board.slice(0, 3).map((p, i) => ({ text: `${i + 1}. ${p.name}  ${p.wins}W ${p.losses}L ${p.draws}D`, color: i === 0 ? "#ffd84a" : "#e8ece4", face: p.uuid })),
     ]);
   })));
 
@@ -52,10 +52,10 @@ export function registerPreviews(app: Hono<any>, db: DB, root: string) {
     if (!p) return c.notFound();
     const a = p.allTime;
     const rate = a.wins + a.losses ? Math.round((a.wins / (a.wins + a.losses)) * 100) : null;
-    return png(await cached(`p:${id}:${version(a)}`, () => bannerImage(painter, p.name, [
+    return png(await cached(`p:${id}:${version({ a, face: 1 })}`, () => bannerImage(painter, p.name, [
       { text: `${a.games} rounds  -  ${a.wins}W ${a.losses}L ${a.draws}D${rate === null ? "" : `  -  ${rate}% won`}`, color: "#e8ece4" },
       { text: `${a.items} items collected${a.bestWinStreak ? `  -  best streak ${a.bestWinStreak}` : ""}` },
-    ])));
+    ], p.uuid)));
   });
 }
 
@@ -93,7 +93,7 @@ export async function pageMeta(db: DB, path: string, site: string) {
     return {
       title: `${p.name} · Bingo 战绩`,
       description: `${a.games} 局 · ${a.wins} 胜 ${a.losses} 负 ${a.draws} 平 · 共 ${a.items} 个物品`,
-      image: `${site}/og/player/${p.uuid}.png?v=${version(a)}`, url,
+      image: `${site}/og/player/${p.uuid}.png?v=${version({ a, face: 1 })}`, url,
     };
   }
   const page: Record<string, string> = { "/matches": "全部对局", "/players": "玩家", "/leaderboard": "排行榜", "/guide": "Bingo 难度图鉴", "/bans": "自定义禁用" };

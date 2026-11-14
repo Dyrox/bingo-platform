@@ -117,6 +117,22 @@ export class Painter {
     return this.images.get(key)!;
   }
 
+  /** A player's face (8×8, hat layer on) from mc-heads.net, as the site shows it; null if that's slow or down. */
+  face(uuid: string): Promise<Img | null> {
+    const key = `face:${uuid}`;
+    if (!this.images.has(key)) {
+      const load = fetch(`https://mc-heads.net/avatar/${uuid}/8`, { signal: AbortSignal.timeout(3000) })
+        .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); })
+        .then(b => sharp(Buffer.from(b)).ensureAlpha().raw().toBuffer({ resolveWithObject: true }))
+        .then(({ data, info }) => ({ data, w: info.width, h: info.height }))
+        // a failure isn't kept, so the next picture tries again
+        .catch(() => { this.images.delete(key); return null; });
+      this.images.set(key, load);
+      if (this.images.size > 500) this.images.delete(this.images.keys().next().value!);
+    }
+    return this.images.get(key)!;
+  }
+
   /** Goal data for a mod version ("2.15.1+mc26.3" → 2.15.1). */
   goals(modVersion: string): { version: string; goals: Record<string, Goal> } {
     const base = modVersion.split(/[+-]/)[0];
@@ -260,13 +276,27 @@ export async function matchImage(p: Painter, m: MatchData): Promise<Buffer> {
   return cv.png();
 }
 
-export async function bannerImage(p: Painter, title: string, lines: { text: string; color?: string }[]): Promise<Buffer> {
+/** The home and player pictures: a big face (a player) or the logo, a title, and a few lines; a line can start with a face. */
+export async function bannerImage(p: Painter, title: string, lines: { text: string; color?: string; face?: string }[], face?: string): Promise<Buffer> {
   const cv = new Canvas(W, H, BG);
-  const logo = await p.image("yab/logo.png", 180);
-  if (logo) cv.draw(logo, Math.round((W - logo.w) / 2), 50);
+  const head = face ? await p.face(face) : null;
+  if (head) {
+    const small = await p.image("yab/logo.png", 64);
+    cv.draw(small, 40, 24);
+    cv.draw(head, (W - 168) / 2, 60, 168, 168);
+  } else {
+    const logo = await p.image("yab/logo.png", 180);
+    if (logo) cv.draw(logo, Math.round((W - logo.w) / 2), 50);
+  }
   await p.write(cv, title, W / 2, 270, { scale: 6, shadow: "#000000", align: "center", maxWidth: W - 80 });
   for (const [i, l] of lines.slice(0, 5).entries()) {
-    await p.write(cv, l.text, W / 2, 360 + i * 44, { color: l.color ?? MUTED, scale: 3, shadow: "#000000", align: "center", maxWidth: W - 80 });
+    const y = 360 + i * 44, opts = { color: l.color ?? MUTED, scale: 3, shadow: "#000000", maxWidth: W - 160 };
+    const f = l.face ? await p.face(l.face) : null;
+    if (!f) { await p.write(cv, l.text, W / 2, y, { ...opts, align: "center" }); continue; }
+    // face then text, centred together
+    const w = (await p.text(l.text, opts.color, opts.shadow, opts.maxWidth / 3)).w * 3, x = Math.round((W - (32 + 14 + w)) / 2);
+    cv.draw(f, x, y - 5, 32, 32);
+    await p.write(cv, l.text, x + 46, y, opts);
   }
   await p.write(cv, "bingo.dyrox.cat", W - 40, H - 34, { color: MUTED, align: "right" });
   return cv.png();
